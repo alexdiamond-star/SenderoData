@@ -1,0 +1,34 @@
+---
+title: "ExposureMatrix"
+output: html_document
+---
+
+Base Creation of Exposure Matrix
+```{r}
+library(dplyr)
+library(tidyr)
+
+# Make strings  non-factors
+data <- read.csv("IntermuestraV1-2.csv", stringsAsFactors = FALSE)
+
+# Convert UbiHechos to numeric 
+data$UbiHechos_num <- as.numeric(data$UbiHechos)
+
+# Convert to padded character with 10 digits 
+data$UbiHechos_str <- sprintf("%010.0f", data$UbiHechos_num)
+
+# Extract 6-digit ubigeo code
+data$ubigeo <- substr(data$UbiHechos_str, 1, 6)
+
+# Check unique prefixes
+table(substr(data$ubigeo, 1, 2))  # Should now show clean values like "05", "12", etc.
+
+# Filter for Ayacucho, Apurimac, Huancavelia, Huanuco (ubigeo starting with "05","03","09","10")
+data_aya <- subset(data, substr(ubigeo, 1, 2) %in% c("05", "03", "09", "10"))
+
+# Create dummy for death
+data_aya$dead_dummy <- ifelse(data_aya$Situacion > 0, 1, 0)
+
+# Create matrix: rows = year, columns = ubigeo
+death_matrix <- with(data_aya, tapply(dead_dummy, list(AnoHechos, ubigeo), max, default = 0))
+```
