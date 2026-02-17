@@ -1,0 +1,311 @@
+---
+title: "ExposureMatrix"
+output: html_document
+---
+
+Base Creation of Exposure Matrix
+```{r}
+library(dplyr)
+library(tidyr)
+
+# Make strings  non-factors
+data <- read.csv("IntermuestraV1-2.csv", stringsAsFactors = FALSE)
+
+# Convert UbiHechos to numeric 
+data$UbiHechos_num <- as.numeric(data$UbiHechos)
+
+# Convert to padded character with 10 digits 
+data$UbiHechos_str <- sprintf("%010.0f", data$UbiHechos_num)
+
+# Extract 6-digit ubigeo code
+data$ubigeo <- substr(data$UbiHechos_str, 1, 6)
+
+# Check unique prefixes
+table(substr(data$ubigeo, 1, 2))  # Should now show clean values like "05", "12", etc.
+
+# Filter for Ayacucho, Apurimac, Huancavelia, Huanuco (ubigeo starting with "05","03","09","10")
+data_aya <- subset(data, substr(ubigeo, 1, 2) %in% c("05", "03", "09", "10"))
+
+# Create dummy for death
+data_aya$dead_dummy <- ifelse(data_aya$Situacion > 0, 1, 0)
+
+# Create matrix: rows = year, columns = ubigeo
+death_matrix <- with(data_aya, tapply(dead_dummy, list(AnoHechos, ubigeo), max, default = 0))
+```
+
+
+Second Try (Better)
+```{r}
+# STEP 1: Convert death_matrix to long format and filter 1980–2001
+death_long_dummy <- as.data.frame(as.table(death_matrix)) %>%
+  rename(year = Var1, ubigeo = Var2, exposed = Freq) %>%
+  mutate(year = as.numeric(as.character(year))) %>%
+  filter(year >= 1980 & year <= 2001)
+
+# STEP 2: Reshape to wide format (one column per year)
+death_wide <- pivot_wider(
+  death_long_dummy,
+  names_from = year,
+  values_from = exposed,
+  names_prefix = "exp_yr_"
+)
+
+# STEP 3: Prepare ENAHO — ensure ubigeo is properly formatted
+ENAHO <- X1997_2018 %>%
+  mutate(
+    birth_year = as.numeric(year_born),
+
+    # USE CURRENT LOCATION
+    ubigeo = sprintf("%06d", as.integer(ubigeo)),
+    region = substr(ubigeo, 1, 2),
+
+    person_id = paste(conglome, vivienda, hogar, codperso, sep = "_")
+  ) %>%
+  filter(
+    urban == 0,
+    region %in% c("03", "05", "09", "10")
+  )
+
+
+# STEP 4: Merge ENAHO with death_wide by ubigeo
+ENAHO_exposure_22yrs <- left_join(ENAHO, death_wide, by = "ubigeo")
+
+# STEP 5: Compute total years exposed (1980–2001)
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(years_exposed_1980_2001 = rowSums(select(., starts_with("exp_yr_")), na.rm = TRUE))
+
+# STEP 6: Add Binary Variables
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(dirt_floor = ifelse(p103 == 6, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(adobe_wall = ifelse(p102 == 3, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(cement_wall = ifelse(p102 == 1, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(indigenous = ifelse(ethnicity == 0, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(headofhouse = ifelse(place == 1, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(makeshift = ifelse(p101 == 6, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(extremexposure = ifelse(years_exposed_1980_2001 >= 7, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(exposed = ifelse(years_exposed_1980_2001 >= 1, 1, 0))
+
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  mutate(exposurebin = case_when(
+    years_exposed_1980_2001 == 0 ~ "none",
+    years_exposed_1980_2001 >= 1 & years_exposed_1980_2001 <= 5 ~ "low",
+    years_exposed_1980_2001 >= 6 & years_exposed_1980_2001 <= 10 ~ "medium",
+    years_exposed_1980_2001 >= 11 & years_exposed_1980_2001 <= 15 ~ "high",
+    years_exposed_1980_2001 >= 16 ~ "very_high"
+  )) %>%
+  mutate(exposurebin = factor(exposurebin, 
+                               levels = c("none", "low", "medium", "high", "very_high")))
+
+```
+
+
+```{r}
+# Get rid of unwanted variables
+ENAHO_exposure_22yrs <- ENAHO_exposure_22yrs %>%
+  select(-gru11hd,-gru21hd,-gru31hd,-gru41hd,-gru51hd,-gru61hd,-gru71hd,-gru81hd)
+```
+```
+
+Merging and creating the 1981 survey data
+```{r}
+# Load data
+data <- read.csv("full_data (3).csv", encoding = "latin1")
+ubigeo <- read_csv("ubigeo_distrito.csv")
+
+# Create the combined variable name
+data <- data %>%
+  mutate(var_name = paste(source, categorias, sep = "_"))
+
+# Aggregate duplicates (sum counts)
+data_clean <- data %>%
+  group_by(area, var_name) %>%
+  summarise(casos = sum(casos, na.rm = TRUE), .groups = "drop")
+
+# Reshape to wide format
+data_wider <- data_clean %>%
+  pivot_wider(
+    names_from = var_name,
+    values_from = casos,
+    values_fill = 0
+  )
+
+data_wider <- data_wider %>%
+  mutate(area = stri_trans_general(area, "Latin-ASCII") %>% toupper())
+
+ubigeo <- ubigeo %>%
+  mutate(distrito = stri_trans_general(distrito, "Latin-ASCII") %>% toupper())
+
+ubigeo_unique <- ubigeo %>%
+  distinct(distrito, .keep_all = TRUE)
+
+data_with_inei <- data_wider %>%
+  left_join(
+    ubigeo_unique %>% select(distrito, inei, departamento, provincia),
+    by = c("area" = "distrito")
+  ) %>%
+  select(-area) %>%
+  rename(area = inei) %>%
+  relocate(area)
+
+```
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+
+# 1. Make sure ubigeo is simple text — not a list or factor
+mini_binary <- mini_binary %>%
+  mutate(ubigeo = as.character(ubigeo))
+
+data_with_inei <- data_with_inei %>%
+  mutate(ubigeo = as.character(area))   # if 'area' is your ubigeo column
+
+# make sure keys match
+mini_binary <- mini_binary %>%
+  mutate(ubigeo = sprintf("%06s", ubigeo))
+
+data_with_inei <- data_with_inei %>%
+  mutate(ubigeo = sprintf("%06s", ubigeo))
+
+# merge
+merged_data <- data_with_inei %>%
+  left_join(mini_binary, by = "ubigeo") %>%
+  mutate(exposurebin = replace_na(exposurebin, "none"))
+
+# check results
+head(merged_data)
+```
+
+```{r}
+mini_binary <- ENAHO_exposure_22yrs %>%
+  select(ubigeo,exposurebin )%>%
+  distinct()
+```
+
+```{r}
+merged_data <- data_with_inei %>%
+  left_join(mini_binary, by = "ubigeo") %>%
+  mutate(exposurebin = replace_na(exposurebin, "none"))
+```
+
+```{r}
+merged_matched <- merged_data %>%
+  semi_join(ENAHO_exposure_22yrs, by = "ubigeo")
+```
+
+
+```{r}
+enaho_by_ubigeo <- ENAHO_exposure_22yrs %>%
+  group_by(ubigeo) %>%
+  summarise(exposurebin = first(exposurebin))
+
+table(enaho_by_ubigeo$exposurebin)
+table(mergedmatched$exposurebin)
+```
+
+```{r}
+comp <- mergedmatched %>%
+  select(ubigeo, exposurebin_merged = exposurebin) %>%
+  left_join(enaho_by_ubigeo, by = "ubigeo") %>%
+  mutate(match = exposurebin_merged == exposurebin)
+
+table(comp$match)
+
+```
+
+```{r}
+library(dplyr)
+
+total_row <- merged_data %>%
+  filter(area == "050304")
+
+merged_data <- merged_data %>%
+  filter(!area %in% c("050304", "021401", "021409", "021501", "021909"))
+
+merged_data <- merged_data %>%
+  filter(personcount != "0")%>%
+  filter(area != "N/A")
+
+
+```
+
+Total person count
+```{r}
+merged_data <- merged_data %>%
+  mutate(personcount=(first_language_Quechua+first_language_Castellano+first_language_Aymara+`first_language_No especificado`+`first_language_Otra lengua aborigen`+`first_language_Idioma extranjero`))
+```
+
+```{r}
+library(dplyr)
+
+merged_data <- merged_data %>%
+  mutate(floortotal = `floor_Láminas asfalticas, vinílicos o similares` +
+                     floor_Tierra +
+                     floor_Cemento +
+                     `floor_Losetas, terrazos o similares` +
+                     `floor_Otro material` +
+                     `floor_Parquet o madera pulida` +
+                     `floor_Madera(entablados)`)
+
+merged_data <- merged_data %>%
+  mutate(sewagetotal = `sewer_No tiene`+`sewer_Red pË™blica dentro de la vivienda`+`sewer_Pozo ciego o negro`+`sewer_Red pË™blica fuera de la vivienda`)
+
+merged_data <- merged_data %>%
+  mutate(walltotal = wall_Adobe+`wall_Barro y piedra`+wall_Quincha+wall_Ladrillo+wall_Ladrillo+wall_Madera+wall_Piedra+`wall_Otro material`+wall_Estera)
+
+merged_data <- merged_data %>%
+  mutate(bathroomtotal = `bathroom_Si tiene`+`bathroom_No tiene`+`bathroom_No especificado`)
+
+merged_data <- merged_data %>%
+  mutate(lightingtotal =`lighting_Kerosene o petrÃ›leo`+lighting_ElÃˆctrico+lighting_Vela+`lighting_Otra forma`)
+
+merged_data <- merged_data %>%
+  mutate(indigenouslanguagetotal = first_language_Aymara + 
+                              first_language_Quechua + 
+                              `first_language_Otra lengua aborigen`  )
+
+merged_data <- merged_data %>%
+  mutate(languagetotal = first_language_Aymara + 
+                              first_language_Quechua + 
+                              `first_language_Otra lengua aborigen`+first_language_Castellano )
+
+```
+
+```{r}
+merged_data <- merged_data %>%
+  mutate(sharedirt = floor_Tierra/floortotal)
+
+merged_data <- merged_data %>%
+  mutate(sharenosewage = `sewer_No tiene`/sewagetotal)
+
+merged_data <- merged_data %>%
+  mutate(shareadobe = wall_Adobe/walltotal)
+
+merged_data <- merged_data %>%
+  mutate(sharenobathroom = `bathroom_No tiene`/bathroomtotal)
+
+merged_data <- merged_data %>%
+  mutate(electricshare = lighting_ElÃˆctrico/lightingtotal)
+
+merged_data <- merged_data %>%
+  mutate(indigenouslangaugeshare = indigenouslanguagetotal/languagetotal)
+
+merged_data <- merged_data %>%
+  mutate(spanishlanguageshare = first_language_Castellano/languagetotal)
+```
+

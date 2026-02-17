@@ -1,0 +1,306 @@
+---
+title: "Remittances work"
+output: html_document
+date: "2025-12-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  root.dir = "/Users/alexd/Felipe",
+  echo = TRUE
+)
+```
+
+## R Markdown
+```{r}
+library(haven)
+library(dplyr)
+
+setwd("/Users/alexd/Felipe")
+
+# ---- Load
+df_main <- read.csv("ENAHO_exposure_22yrs.csv", stringsAsFactors = FALSE)
+df_2018 <- read_dta("2018 (1).dta")
+
+# ---- Make year comparable
+df_main <- df_main %>% mutate(year = as.integer(year))
+df_2018 <- df_2018 %>% mutate(year = as.integer(aÑo))
+
+# ---- Helper to standardize IDs (handles "00123" vs 123, and "1.0" vs 1)
+clean_id <- function(x) {
+  x <- trimws(as.character(x))
+  x <- sub("\\.0$", "", x)                # remove trailing .0 if present
+  suppressWarnings(as.character(as.integer(x)))  # drop leading zeros consistently
+}
+
+# ---- Clean merge keys in both datasets
+keys <- c("conglome", "vivienda", "hogar", "codperso")
+
+df_main2 <- df_main %>%
+  mutate(across(all_of(keys), clean_id))
+
+df_2018_sel <- df_2018 %>%
+  select(year, all_of(keys), p5563a, p5563c, p5563c1, p5563g) %>%
+  mutate(across(all_of(keys), clean_id))
+
+# ---- Merge: enrich existing rows (NO new observations)
+df_final <- df_main2 %>%
+  left_join(
+    df_2017_sel %>%
+      rename_with(~ paste0(.x, "_2018"), -c(year, all_of(keys))),
+    by = c("year", keys)
+  )
+
+
+# ---- Diagnostics: how many 2018 rows got matched?
+cat("2018 rows in df_main:", sum(df_final$year == 2018), "\n")
+cat("2018 rows matched (p5563a non-NA):",
+    sum(df_final$year == 2018 & !is.na(df_final$p5563a_2018)), "\n")
+
+# ---- Quick summary of values in 2018
+summary(df_final[df_final$year == 2018, c("p5563a_2018","p5563c_2018","p5563c1_2018","p5563g_2018")])
+
+# ---- Optional: list a few unmatched 2018 keys (to debug coverage)
+unmatched_2018 <- df_final %>%
+  filter(year == 2018 & is.na(p5563a_2018)) %>%
+  select(year, all_of(keys)) %>%
+  head(20)
+
+unmatched_2018
+
+# ---- Save updated dataset (overwrite or new file)
+write.csv(df_final, "ENAHO_exposure_22yrs_merged2018.csv", row.names = FALSE)
+
+```
+```{r}
+df_final <- df_final %>%
+  mutate(
+    remittance = case_when(
+      p5563a == 1 ~ 1,   # received remittances
+      p5563a == 2 ~ 0,   # did not receive remittances
+      TRUE ~ NA_real_
+    )
+  )
+
+```
+
+
+```{r}
+df_final <- df_final %>%
+  mutate(
+    remittance = case_when(
+      year %in% c(2017, 2018) & p5563a == 1 ~ 1L,
+      year %in% c(2017, 2018) & p5563a == 2 ~ 0L,
+      TRUE ~ NA_integer_
+    )
+  )
+
+
+m_remit <- glm(
+  dirt_floor ~ extremexposure + remittance + age +
+               factor(region) + educ + isfemale + headofhouse,
+  family = binomial,
+  data = df_final,
+  subset = year %in% c(2017, 2018) & !is.na(remittance)
+)
+
+summary(m_remit)
+
+```
+```{r}
+cor(df_final$extremexposure, df_final$remittance, use = "complete.obs")
+# -0.05016599
+
+cor(df_final$years_exposed_1980_2001, df_final$remittance, use = "complete.obs")
+# -0.03253084
+
+cor(df_final$exposed, df_final$remittance, use = "complete.obs")
+# 0.002750368
+```
+
+
+
+```{r}
+library(haven)
+library(dplyr)
+
+setwd("/Users/alexd/Felipe")
+
+# ---- Load
+df_main <- read.csv("ENAHO_exposure_22yrs_merged2018.csv", stringsAsFactors = FALSE)
+df_2017 <- read_dta("2017 (3).dta")
+
+# ---- Make year comparable
+df_main <- df_main %>% mutate(year = as.integer(year))
+df_2017 <- df_2017 %>% mutate(year = as.integer(aÑo))
+
+# ---- Helper to standardize IDs (handles "00123" vs 123, and "1.0" vs 1)
+clean_id <- function(x) {
+  x <- trimws(as.character(x))
+  x <- sub("\\.0$", "", x)                # remove trailing .0 if present
+  suppressWarnings(as.character(as.integer(x)))  # drop leading zeros consistently
+}
+
+# ---- Clean merge keys in both datasets
+keys <- c("conglome", "vivienda", "hogar", "codperso")
+
+df_main2 <- df_main %>%
+  mutate(across(all_of(keys), clean_id))
+
+df_2017_sel <- df_2017 %>%
+  select(year, all_of(keys), p5563a, p5563c, p5563c1, p5563g) %>%
+  mutate(across(all_of(keys), clean_id))
+
+# ---- Merge: enrich existing rows (NO new observations)
+df_final <- df_main2 %>%
+  left_join(
+    df_2017_sel %>%
+      rename_with(~ paste0(.x, "_2017"), -c(year, all_of(keys))),
+    by = c("year", keys)
+  )
+
+
+# ---- Diagnostics: how many 2017 rows got matched?
+cat("2017 rows in df_main:", sum(df_final$year == 2017), "\n")
+cat("2017 rows matched (p5563a non-NA):",
+    sum(df_final$year == 2017 & !is.na(df_final$p5563a)), "\n")
+
+# ---- Quick summary of values in 2017
+summary(
+  df_final[df_final$year == 2017,
+           c("p5563a_2017","p5563c_2017","p5563c1_2017","p5563g_2017")]
+)
+# ---- Optional: list a few unmatched 2017 keys (to debug coverage)
+unmatched_2017 <- df_final %>%
+  filter(year == 2017 & is.na(p5563a_2017)) %>%
+  select(year, all_of(keys)) %>%
+  head(20)
+
+unmatched_2017
+
+# ---- Save updated dataset (overwrite or new file)
+write.csv(df_final, "ENAHO_exposure_22yrs_merged201817.csv", row.names = FALSE)
+
+```
+```{r}
+library(haven)
+library(dplyr)
+
+setwd("/Users/alexd/Felipe")
+
+# ---- Load
+df_main <- read.csv("ENAHO_exposure_22yrs_merged201817.csv", stringsAsFactors = FALSE)
+df_2016 <- read_dta("2016.dta")
+
+# ---- Make year comparable
+df_main <- df_main %>% mutate(year = as.integer(year))
+df_2016 <- df_2016 %>% mutate(year = as.integer(aÑo))
+
+# ---- Helper to standardize IDs (handles "00123" vs 123, and "1.0" vs 1)
+clean_id <- function(x) {
+  x <- trimws(as.character(x))
+  x <- sub("\\.0$", "", x)                # remove trailing .0 if present
+  suppressWarnings(as.character(as.integer(x)))  # drop leading zeros consistently
+}
+
+# ---- Clean merge keys in both datasets
+keys <- c("conglome", "vivienda", "hogar", "codperso")
+
+df_main2 <- df_main %>%
+  mutate(across(all_of(keys), clean_id))
+
+df_2016sel <- df_2016 %>%
+  select(year, all_of(keys), p5563a, p5563c, p5563c1, p5563g) %>%
+  mutate(across(all_of(keys), clean_id))
+
+# ---- Merge: enrich existing rows (NO new observations)
+df_final <- df_main2 %>%
+  left_join(
+    df_2017_sel %>%
+      rename_with(~ paste0(.x, "_2016"), -c(year, all_of(keys))),
+    by = c("year", keys)
+  )
+
+
+# ---- Diagnostics: how many 2016 rows got matched?
+cat("2016 rows in df_main:", sum(df_final$year == 2016), "\n")
+cat("2016 rows matched (p5563a non-NA):",
+    sum(df_final$year == 2016 & !is.na(df_final$p5563a)), "\n")
+
+# ---- Quick summary of values in 2016
+summary(df_final[df_final$year == 2016, c("p5563a_2016","p5563c_2016","p5563c1_2016","p5563g_2016")])
+
+# ---- Optional: list a few unmatched 2016 keys (to debug coverage)
+unmatched_2016 <- df_final %>%
+  filter(year == 2016 & is.na(p5563a_2016)) %>%
+  select(year, all_of(keys)) %>%
+  head(20)
+
+unmatched_2016
+
+# ---- Save updated dataset (overwrite or new file)
+write.csv(df_final, "ENAHO_exposure_22yrs_merged20181716.csv", row.names = FALSE)
+
+```
+
+```{r}
+df_final <- df_final %>%
+  mutate(
+    # ---- Collapse ENAHO variables across years
+    p5563a = case_when(
+      year == 2016 ~ p5563a_2016,
+      year == 2017 ~ p5563a_2017,
+      year == 2018 ~ p5563a_2018,
+      TRUE ~ NA_real_
+    ),
+    p5563c = case_when(
+      year == 2016 ~ p5563c_2016,
+      year == 2017 ~ p5563c_2017,
+      year == 2018 ~ p5563c_2018,
+      TRUE ~ NA_real_
+    ),
+    p5563c1 = case_when(
+      year == 2016 ~ p5563c1_2016,
+      year == 2017 ~ p5563c1_2017,
+      year == 2018 ~ p5563c1_2018,
+      TRUE ~ NA_real_
+    ),
+    p5563g = case_when(
+      year == 2016 ~ p5563g_2016,
+      year == 2017 ~ p5563g_2017,
+      year == 2018 ~ p5563g_2018,
+      TRUE ~ NA_real_
+    ),
+
+    # ---- Construct remittance indicator (NOW p5563a exists)
+    remittance = case_when(
+      p5563a == 1 ~ 1L,
+      p5563a == 2 ~ 0L,
+      TRUE ~ NA_integer_
+    )
+  )
+
+# ---- Drop year-suffixed ENAHO variables
+df_final <- df_final %>%
+  select(
+    -matches("^p5563a_"),
+    -matches("^p5563c_"),
+    -matches("^p5563c1_"),
+    -matches("^p5563g_")
+  )
+
+```
+
+```{r}
+m_remit_bin <- glm(
+  dirt_floor ~ extremexposure + remittance + age +
+               factor(region) + educ + isfemale + headofhouse,
+  family = binomial,
+  data = df_final,
+  subset = year %in% c(2017, 2018,2016) & !is.na(remittance)
+)
+
+summary(m_remit_bin)
+
+```
+

@@ -1,0 +1,189 @@
+---
+title: "Stage 2"
+output: html_document
+---
+
+```{r}
+library(dplyr)
+
+winter <- ENAHO_exposure_22yrs_merged20181716 %>%
+  group_by(ubigeo) %>%
+  mutate(
+    dirt_floor_pct = mean(dirt_floor, na.rm = TRUE),
+    n_households   = sum(!is.na(dirt_floor))
+  ) %>%
+  ungroup()
+
+
+```
+
+```{r}
+library(dplyr)
+
+#selectBadassFolder
+setwd("/Users/alexd/Felipe")
+
+#LoadBadassFile
+df1981 <- read.csv("merged_data.csv", stringsAsFactors = FALSE)
+
+#SelectBadassVariables
+df1981_sel <- df1981 %>%
+  select(
+    ubigeo,
+    sharedirtfloor81 = sharedirt,
+    sharenosewage81 = sharenosewage,
+    sharelectric81 = electricshare,
+    shareindigenouslanguage81 = indigenouslangaugeshare,
+    sharespanishlanguage81 = spanishlanguageshare,
+    shareadobewall81 = shareadobe,
+    sharenobathroom81 = sharenobathroom,
+    personcount81 = personcount,
+  )
+
+#Fixissuewhereonewasn'tcharacter
+ENAHO_exposure_22yrs_merged20181716 <- ENAHO_exposure_22yrs_merged20181716 %>%
+  mutate(ubigeo = as.character(ubigeo))
+
+df1981_sel <- df1981_sel %>%
+  mutate(ubigeo = as.character(ubigeo))
+
+
+#MergeBadassFiletoCreateUltimateBadassFile
+
+#makesurethey'recharacters
+ENAHO_exposure_22yrs_merged20181716 <- ENAHO_exposure_22yrs_merged20181716 %>%
+  mutate(ubigeo = as.character(ubigeo))
+
+df1981_sel <- df1981_sel %>%
+  mutate(ubigeo = as.character(ubigeo))
+
+# makesurethey'resixdigits
+ENAHO_exposure_22yrs_merged20181716 <- ENAHO_exposure_22yrs_merged20181716 %>%
+  mutate(ubigeo = sprintf("%06s", ubigeo))
+
+df1981_sel <- df1981_sel %>%
+  mutate(ubigeo = sprintf("%06s", ubigeo))
+
+#mergewithbadasseloquence
+winterdata <- ENAHO_exposure_22yrs_merged20181716 %>%
+  left_join(df1981_sel, by = "ubigeo")
+
+#savebadasswork
+write.csv(winterdata, "winterdataforglm.csv", row.names = FALSE)
+
+```
+
+```{r}
+library(dplyr)
+
+deaths_by_district_1980_2001 <- data_aya %>%
+  filter(AnoHechos >= 1980 & AnoHechos <= 2001) %>%
+  mutate(dead_dummy = ifelse(Situacion > 0, 1, 0)) %>%
+  group_by(ubigeo) %>%
+  summarise(totaldead = sum(dead_dummy, na.rm = TRUE), .groups = "drop")
+
+winterdataforglm <- winterdataforglm %>%
+  left_join(deaths_by_district_1980_2001, by = "ubigeo", suffix = c("", "_join")) %>%
+  mutate(totaldead = coalesce(totaldead_join, totaldead, 0L)) %>%
+  select(-totaldead_join)
+
+```
+
+
+```{r}
+years <- ENAHO_exposure_22yrs %>%
+  select(ubigeo,years_exposed_1980_2001 )%>%
+  distinct()
+
+merged_data <- merged_data %>%
+  left_join(years, by = "ubigeo")
+```
+
+Add other demographics
+```{r}
+merged_data <- merged_data %>%
+  mutate(watertotal = `water_Red pË™blica dentro de la vivienda`+`water_RÃŒo, acequia, manantial o similar`+water_Otro+water_Pozo+`water_PilÃ›n pË™blico`+`water_CamiÃ›n - Tanque u otro similar`+`water_Red pË™blica fuera de la vivienda`)
+
+merged_data <- merged_data %>%
+  mutate(sharewellwater = `water_Pozo`/watertotal)
+
+merged_data <- merged_data %>%
+  mutate(sharewaterfromriverspringorirrigation = `water_RÃŒo, acequia, manantial o similar`/watertotal)
+
+merged_data <- merged_data %>%
+  mutate(educattendtotal = `education_attended_Cuarto aÃ’o Ã› grado en el nivel`+`education_attended_No especificado`+`education_attended_Noveno grado en el nivel`+`education_attended_Octavo grado en el nivel`+`education_attended_Primer aÃ’o Ã› grado en el nivel`+`education_attended_Quinto aÃ’o Ã› grado en el nivel`+`education_attended_Segundo aÃ’o Ã› grado en el nivel`+`education_attended_Sexto aÃ’o Ã› grado en el nivel`+`education_attended_SÃˆptimo grado en el nivel`+`education_attended_SÃˆptimo grado en el nivel`)
+
+merged_data <- merged_data %>%
+  mutate(sharenoeduc = `education_attended_No especificado`/educattendtotal)
+```
+Age calculation (not my code see #forexplanation)
+```{r}
+age_cols <- grep("^age_\\d+$", names(merged_data), value = TRUE)#collectallagevariables
+ages <- as.numeric(sub("^age_", "", age_cols))#getridofoldvariableandmakethemnumeric
+
+age_mat <- as.matrix(merged_data[, age_cols])#creatematrixtocounteverything
+
+pop_zip <- rowSums(age_mat, na.rm = TRUE)#countup
+mean_age_zip <- rowSums(sweep(age_mat, 2, ages, `*`), na.rm = TRUE) / pop_zip
+
+merged_data <- merged_data |>
+  transform(
+    popage = pop_zip,
+    meanage = ifelse(pop_zip == 0, NA_real_, mean_age_zip)
+  )
+
+```
+
+Age but for rooms in each house
+```{r}
+room_cols <- grep("^rooms_\\d+$", names(merged_data), value = TRUE)
+rooms <- as.numeric(sub("^rooms_", "", room_cols))
+
+room_mat <- as.matrix(merged_data[, room_cols])
+
+poproom <- rowSums(room_mat, na.rm = TRUE)
+
+roommean <- rowSums(sweep(room_mat, 2, rooms, `*`), na.rm = TRUE) / poproom
+
+merged_data <- merged_data |>
+  transform(
+    poproom  = poproom,
+    roommean = ifelse(poproom == 0, NA_real_, roommean)
+  )
+```
+
+Same for number of kids
+
+```{r}
+child_cols <- grep("^children_\\d+$", names(merged_data), value = TRUE)
+children_vals <- as.numeric(sub("^children_", "", child_cols))
+
+child_mat <- as.matrix(merged_data[, child_cols])
+
+pop_children <- rowSums(child_mat, na.rm = TRUE)
+mean_children <- rowSums(sweep(child_mat, 2, children_vals, `*`), na.rm = TRUE) / pop_children
+
+merged_data <- merged_data |>
+  transform(
+    pop_children  = pop_children,
+    mean_children = ifelse(pop_children == 0, NA_real_, mean_children)
+  )
+```
+
+1981 data balance, need to change merging to include years exposed using death by district balance is of quality of life and all the stuff from 1981
+```{r}
+mergedmatched1 <- mergedrecent21 %>%
+  filter(!as.character(ubigeo) %in% c("050101"))
+
+mergedmatched1<- mergedmatched1 %>%
+  mutate(treat = ntile(years_exposed_1980_2001, 5))
+
+balance_vars <- c("sharenosewage", "electricshare", "sharedirt", "personcount","indigenouslangaugeshare","shareadobe","spanishlanguageshare","sharenoeduc","sharewaterfromriverspringorirrigation","mean_children","meanage","roommean")
+
+balance_means <- mergedmatched1 %>%
+  group_by(treat) %>%
+  summarise(
+    N = n(),
+    across(all_of(balance_vars), ~ mean(.x, na.rm = TRUE))
+  )
+```

@@ -1,0 +1,118 @@
+---
+title: "Balancing"
+output: html_document
+---
+
+
+```{r}
+library(dplyr)
+library(broom)
+library(sandwich)
+library(lmtest)
+library(car)
+
+setwd("/Users/alexd/Felipe")
+mergedmatched <- read.csv("mergedrecent210.csv")
+
+```
+
+Step 1: Define Variables
+```{r}
+#Treatment Variable
+treat_var <- "years_exposed_1980_2001"   
+
+# Covariates
+covars <- c("sharenosewage", "electricshare", "sharedirt", "personcount","indigenouslangaugeshare","shareadobe","sharenoeduc","sharewaterfromriverspringorirrigation","mean_children","meanage","roommean")  
+
+```
+
+Step 2: Create Derived Variables
+```{r}
+df <- mergedmatched %>%
+  mutate(
+    treated = as.integer(.data[[treat_var]] > 0),
+    logT    = ifelse(.data[[treat_var]] > 0, log(.data[[treat_var]]), NA_real_),
+    log1pT  = log1p(.data[[treat_var]])
+  )
+
+```
+
+Step 3:  Extensive margin (any treatment): 1[Ti>0]= U+03B1 +X_i'B+ e_i
+```{r}
+#Formula
+f_ext <- as.formula(paste("treated ~", paste(covars, collapse = " + ")))
+
+#LPM
+m_ext <- lm(f_ext, data = df)
+
+#Table
+coeftest(m_ext, vcov = vcovHC(m_ext, type = "HC1"))
+
+#Test
+linearHypothesis(m_ext, covars, vcov = vcovHC(m_ext, type = "HC1"), test = "F")
+
+```
+
+Step 4:Intensive margin:TiI(Ti>0)=U+03B1+X_i'B+ e_i
+
+```{r}
+df_t <- df %>% filter(.data[[treat_var]] > 0)
+
+f_int_log <- as.formula(paste("logT ~", paste(covars, collapse = " + ")))
+m_int_log <- lm(f_int_log, data = df_t)
+
+coeftest(m_int_log, vcov = vcovHC(m_int_log, type = "HC1"))
+linearHypothesis(m_int_log, covars, vcov = vcovHC(m_int_log, type = "HC1"), test = "F")
+
+
+```
+
+Step 5: Covariate-by-covariate balance table adapted to continuous treatment:
+```{r}
+#StandardizeCovariates
+df_std <- df %>%
+  mutate(across(all_of(covars), ~ as.numeric(scale(.)), .names = "z_{.col}"))
+
+z_covars <- paste0("z_", covars)
+
+#Balance Table
+balance_log1pT <- lapply(z_covars, function(zx) {
+  f <- as.formula(paste(zx, "~ log1pT"))              # z_Xk ~ log(1+T)
+  m <- lm(f, data = df_std)
+  ct <- coeftest(m, vcov = vcovHC(m, type = "HC1"))
+  
+  data.frame(
+    covariate = zx,
+    delta = ct["log1pT", "Estimate"],
+    se    = ct["log1pT", "Std. Error"],
+    t     = ct["log1pT", "t value"],
+    p     = ct["log1pT", "Pr(>|t|)"]
+  )
+}) %>% bind_rows()
+
+balance_log1pT
+
+
+```
+
+
+```{r}
+# Formula: log(1 + T) ~ X
+f_sel <- as.formula(paste("log1pT ~", paste(covars, collapse = " + ")))
+
+# Regression
+m_sel <- lm(f_sel, data = df)
+
+# Robust coefficient table (optional)
+coeftest(m_sel, vcov = vcovHC(m_sel, type = "HC1"))
+
+# Joint F-test: H0: all covariates = 0
+linearHypothesis(
+  m_sel,
+  covars,
+  vcov = vcovHC(m_sel, type = "HC1"),
+  test = "F"
+)
+
+
+```

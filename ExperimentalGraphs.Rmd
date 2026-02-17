@@ -1,0 +1,995 @@
+---
+title: "ExperimentalGraphs"
+output: html_document
+---
+
+```{r}
+library(tidyverse)
+
+setwd("/Users/alexd/Felipe")
+mergedmatched <- read.csv("mergedrecent21.csv")
+enaho <- read.csv("ENAHO_exposure_22yrs_merged20181716.csv")
+```
+
+Basic Formula:
+ggplot(data = ---, mapping = aes(---)) +
+  geom_---(---) + 
+  coord_---() + 
+  scale_---_---() +
+  whatever
+
+Example (Looks Bad)
+```{r}
+ggplot(data = enaho, mapping = aes(x =birth_year, y=years_exposed_1980_2001,color=district))+
+  geom_point()+ 
+  theme(legend.position = "bottom")
+  
+```
+
+
+
+```{r}
+ENAHO_exposure_22yrs %>%
+  filter(!is.na(dirt_floor)) %>%
+  group_by(year) %>%
+  summarise(dirt_floor_rate = mean(dirt_floor)) %>%
+  ggplot(aes(x = year, y = dirt_floor_rate)) +
+  geom_line(color = "brown") +
+    scale_y_continuous(limits = c(0.0, 1.0), labels = scales::percent_format(scale = 100)) +
+  geom_point() +
+  labs(
+    x = "Year",
+    y = "Percentage living with dirt floor",
+    title = "Share of responses living with dirt floors in home over time"
+  ) +
+  theme_minimal()
+
+ENAHO_exposure_22yrs %>%
+  filter(!is.na(cement_wall)) %>%
+  group_by(year) %>%
+  summarise(cement_wall_rate = mean(cement_wall)) %>%
+  ggplot(aes(x = year, y = cement_wall_rate)) +
+  geom_line(color = "darkgrey") +
+    scale_y_continuous(limits = c(0.0, 1.0), labels = scales::percent_format(scale = 100)) +
+  geom_point() +
+  labs(
+    x = "Year",
+    y = "Percentage living with cement wall",
+    title = "Share of responses living with cement walls in home over time"
+  ) +
+  theme_minimal()
+
+ENAHO_exposure_22yrs %>%
+  filter(!is.na(electricity)) %>%
+  group_by(year) %>%
+  summarise(electricity_rate = mean(electricity)) %>%
+  ggplot(aes(x = year, y = electricity_rate)) +
+  geom_line(color = "black", size = 1) +
+  geom_line(color = "yellow", size = 0.8) +
+  geom_point(color = "black", size = 2, stroke = 0.8, shape = 21, fill = "yellow") +
+  scale_y_continuous(limits = c(0.0, 1.00), labels = scales::percent_format(scale = 100)) +
+
+  labs(
+    x = "Year",
+    y = "Percentage with electricity",
+    title = "Electricity access over time"
+  ) +
+  theme_minimal()
+```
+
+
+```{r}
+```{r}
+library(dplyr)
+library(ggplot2)
+
+distsum <- winterdataforglm %>%
+  distinct(ubigeo, years_exposed_1980_2001, totaldead)
+
+# Histogram: years exposed across districts
+ggplot(distsum, aes(x = years_exposed_1980_2001)) +
+  geom_bar(fill = "orange", color = "black") +
+  labs(
+    title = "Histogram: Years Exposed by District (1980–2001)",
+    x = "Years exposed",
+    y = "Number of districts"
+  )
+
+ggplot(distsum, aes(x = totaldead)) +
+  geom_histogram(bins =50,fill = "orange", color = "black") +
+  labs(
+    title = "Histogram: Years Exposed by District (1980–2001)",
+    x = "Total Deaths",
+    y = "Number of districts"
+  )
+
+ggplot(distsum, aes(x = years_exposed_1980_2001, y = totaldead)) +
+  geom_point() +
+  geom_jitter(width = 0.15, height = 0, alpha = 0.5, size = 2) +
+  scale_size_area(max_size = 8) +
+  labs(
+    title = "Years Exposed vs Total Deaths (District Level)",
+    x = "Years exposed (1980–2001)",
+    y = "Total deaths (1980–2001)"
+  )
+
+ distsum <- distsum %>%
+  add_count(years_exposed_1980_2001, name = "Total")
+
+ggplot(distsum, aes(years_exposed_1980_2001, totaldead, color = Total)) +
+  geom_jitter(width = 0.15, height = 0, alpha = 0.6, size = 2) +
+   scale_color_gradient(low = "red", high = "blue") +
+  labs(
+    title = "Years Exposed vs Total Deaths (colored by # districts at each exposure year)",
+    x = "Years exposed (1980–2001)",
+    y = "Total deaths (1980–2001)"
+  )
+
+cutoff <- quantile(distsum$totaldead, probs = 0.90, na.rm = TRUE)
+
+distsum_no_top10 <- distsum %>%
+  filter(!is.na(totaldead), totaldead <= cutoff)
+
+ggplot(distsum_no_top10, aes(years_exposed_1980_2001, totaldead, color = Total)) +
+  geom_jitter(width = 0.15, height = 0, alpha = 0.6, size = 2) +
+  scale_color_gradient(low = "red", high = "blue") +
+  labs(
+    title = "Years Exposed vs Total Deaths (excluding top 10% of total deaths)",
+    x = "Years exposed (1980–2001)",
+    y = "Total deaths (1980–2001)"
+  )
+
+cutoff <- quantile(distsum$totaldead, probs = 0.75, na.rm = TRUE)
+
+distsum_no_top10 <- distsum %>%
+  filter(!is.na(totaldead), totaldead <= cutoff)
+
+ggplot(distsum_no_top10, aes(years_exposed_1980_2001, totaldead, color = Total)) +
+  geom_jitter(width = 0.15, height = 0, alpha = 0.6, size = 2) +
+  scale_color_gradient(low = "red", high = "blue") +
+  labs(
+    title = "Years Exposed vs Total Deaths (excluding top 25% of total deaths)",
+    x = "Years exposed (1980–2001)",
+    y = "Total deaths (1980–2001)"
+  )
+```
+
+
+
+Altitude Map
+```{r}
+
+library(sf)
+library(ggplot2)
+library(viridis)   # install.packages("viridis")
+library(scales)
+
+# Read polygons
+districts <- st_read(
+  "https://raw.githubusercontent.com/juaneladio/peru-geojson/master/peru_distrital_simple.geojson",
+  quiet = TRUE
+)
+
+# Prep ubigeo
+ubigeo_clean <- ubigeo_distrito
+ubigeo_clean$altitude <- as.numeric(ubigeo_clean$altitude)
+
+std <- function(x) toupper(trimws(iconv(x, from="UTF-8", to="ASCII//TRANSLIT")))
+ubigeo_clean$departamento <- std(ubigeo_clean$departamento)
+ubigeo_clean$provincia    <- std(ubigeo_clean$provincia)
+ubigeo_clean$distrito     <- std(ubigeo_clean$distrito)
+
+districts$NOMBDEP  <- std(districts$NOMBDEP)
+districts$NOMBPROV <- std(districts$NOMBPROV)
+districts$NOMBDIST <- std(districts$NOMBDIST)
+
+# Join
+districts2 <- merge(
+  districts, ubigeo_clean,
+  by.x = c("NOMBDEP", "NOMBPROV", "NOMBDIST"),
+  by.y = c("departamento", "provincia", "distrito"),
+  all.x = TRUE
+)
+
+# If altitude has extreme outliers, clamp to make colors more interpretable:
+lo <- quantile(districts2$altitude, 0.02, na.rm = TRUE)
+hi <- quantile(districts2$altitude, 0.98, na.rm = TRUE)
+districts2$altitude_clamped <- pmin(pmax(districts2$altitude, lo), hi)
+
+ggplot(districts2) +
+  geom_sf(aes(fill = altitude), color = NA, alpha = 0.75) +   # <-- alpha here
+  geom_sf(color = "white", fill = NA, linewidth = 0.05, alpha = 0.30) +
+  scale_fill_viridis_c(
+    option = "mako",          # or "cividis", "viridis", "rocket"
+    na.value = "grey90",
+    name = "Altitude (m)",
+    labels = label_number(big.mark = ",")
+  ) +
+  labs(
+    title = "Peru districts colored by altitude",
+    subtitle = "Grey = missing / unmatched districts"
+  ) +
+  theme_void(base_size = 12) +
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold"),
+    plot.subtitle = element_text(color = "grey30")
+  )
+
+
+```
+
+
+```{r}
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(viridis)
+library(scales)
+
+# -----------------------------
+# 1) Load data
+# -----------------------------
+data <- read.csv("IntermuestraV1-2.csv", stringsAsFactors = FALSE)
+
+# UBIGEO from UbiHechos (first 6 digits of padded 10-digit code)
+data$UbiHechos_num <- suppressWarnings(as.numeric(data$UbiHechos))
+data$UbiHechos_str <- sprintf("%010.0f", data$UbiHechos_num)
+data$ubigeo <- substr(data$UbiHechos_str, 1, 6)
+
+# Death dummy
+data$dead_dummy <- ifelse(data$Situacion > 0, 1, 0)
+
+# Keep only rows with valid year + ubigeo
+data2 <- data %>%
+  filter(!is.na(AnoHechos), !is.na(ubigeo), nchar(ubigeo) == 6)
+
+# -----------------------------
+# 2) District-year exposure -> INTENSITY per district
+#    INTENSITY = # years with ≥1 death
+# -----------------------------
+district_year_any <- data2 %>%
+  group_by(ubigeo, AnoHechos) %>%
+  summarise(any_death = as.integer(any(dead_dummy == 1)), .groups = "drop")
+
+district_intensity <- district_year_any %>%
+  group_by(ubigeo) %>%
+  summarise(years_with_death = sum(any_death), .groups = "drop")
+
+# -----------------------------
+# 3) Read polygons + join by UBIGEO-like code
+# -----------------------------
+districts <- st_read(
+  "https://raw.githubusercontent.com/juaneladio/peru-geojson/master/peru_distrital_simple.geojson",
+  quiet = TRUE
+)
+
+# Find UBIGEO-like column in the GeoJSON
+candidate_cols <- names(districts)[grepl("ubig|iddi|codi|cod", names(districts), ignore.case = TRUE)]
+if (length(candidate_cols) == 0) stop("No UBIGEO-like column found. Print names(districts) and choose join column manually.")
+ubigeo_col <- candidate_cols[1]
+
+districts <- districts %>%
+  mutate(ubigeo = sprintf("%06s", as.character(.data[[ubigeo_col]])))
+
+districts2 <- districts %>%
+  left_join(district_intensity, by = "ubigeo") %>%
+  mutate(exposure_cat = case_when(
+    is.na(years_with_death)      ~ "No data",
+    years_with_death == 0        ~ "Zero exposure",
+    TRUE                         ~ "Exposed"
+  ))
+
+cat("Share missing intensity:", mean(is.na(districts2$years_with_death)), "\n")
+
+# -----------------------------
+# 4) Plot: intensity map (like before)
+# -----------------------------
+ggplot() +
+  # zero exposure
+  geom_sf(
+    data = districts2 %>% filter(exposure_cat == "Zero exposure"),
+    fill = "grey85", color = NA
+  ) +
+  # exposed districts colored by intensity (continuous)
+  geom_sf(
+    data = districts2 %>% filter(exposure_cat == "Exposed"),
+    aes(fill = years_with_death),
+    color = NA,
+    alpha = 0.80
+  ) +
+  # no data / no match
+  geom_sf(
+    data = districts2 %>% filter(exposure_cat == "No data"),
+    fill = "grey95", color = NA
+  ) +
+  # faint borders
+  geom_sf(
+    data = districts2,
+    fill = NA,
+    color = "black",
+    linewidth = 0.04,
+    alpha = 0.25
+  ) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    name = "Death intensity\n(# years with ≥1 death)",
+    breaks = pretty_breaks(6)
+  ) +
+  guides(fill = guide_colourbar(override.aes = list(alpha = 1))) +
+  labs(
+    title = "Peru districts: death intensity",
+    subtitle = "Light grey = zero exposure · Very light = no match / no data"
+  ) +
+  theme_void(base_size = 12) +
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold"),
+    plot.subtitle = element_text(color = "grey30")
+  ) 
+
+```
+Small Scale Exposure Map
+
+```{r}
+
+library(sf)
+
+expo_by_ubigeo <- aggregate(
+  years_exposed_1980_2001 ~ ubigeo,
+  data = ENAHO_exposure_22yrs,
+  FUN = mean,
+  na.rm = TRUE
+)
+names(expo_by_ubigeo)[2] <- "exposure"   # <-- this is what we will map
+
+districts <- st_read(
+  "https://raw.githubusercontent.com/juaneladio/peru-geojson/master/peru_distrital_simple.geojson",
+  quiet = TRUE
+)
+
+std <- function(x) toupper(trimws(iconv(x, from="UTF-8", to="ASCII//TRANSLIT")))
+
+ubigeo_keys <- ubigeo_distrito
+ubigeo_keys$inei <- sprintf("%06s", as.character(ubigeo_keys$inei))
+
+ubigeo_keys$departamento <- std(ubigeo_keys$departamento)
+ubigeo_keys$provincia    <- std(ubigeo_keys$provincia)
+ubigeo_keys$distrito     <- std(ubigeo_keys$distrito)
+
+districts$NOMBDEP  <- std(districts$NOMBDEP)
+districts$NOMBPROV <- std(districts$NOMBPROV)
+districts$NOMBDIST <- std(districts$NOMBDIST)
+
+districts2 <- merge(
+  districts,
+  ubigeo_keys[, c("inei","departamento","provincia","distrito")],
+  by.x = c("NOMBDEP","NOMBPROV","NOMBDIST"),
+  by.y = c("departamento","provincia","distrito"),
+  all.x = TRUE
+)
+
+districts2$inei <- sprintf("%06s", as.character(districts2$inei))
+expo_by_ubigeo$ubigeo <- sprintf("%06s", as.character(expo_by_ubigeo$ubigeo))
+
+districts3 <- merge(
+  districts2,
+  expo_by_ubigeo,
+  by.x = "inei",
+  by.y = "ubigeo",
+  all.x = TRUE
+)
+
+# 5) Color polygons by exposure (districts, not points)
+x <- districts3$exposure
+pal <- colorRampPalette(c("white","lightblue","blue","purple","red"))
+
+cols <- rep("white", nrow(districts3))     # no data
+ok <- is.finite(x)
+cols[ok] <- pal(100)[as.integer(cut(x[ok], breaks = 100, include.lowest = TRUE))]
+
+bb <- st_bbox(districts3[is.finite(districts3$exposure), ])
+
+plot(
+  st_geometry(districts3),
+  col = cols,
+  border = "#6B6B6B",
+  xlim = c(bb["xmin"], bb["xmax"]),
+  ylim = c(bb["ymin"], bb["ymax"]),
+  main = "Peru districts colored by conflict exposure"
+)
+
+legend(
+  "bottomleft",
+  legend = c("Low exposure", "High exposure", "No data"),
+  fill = c("lightblue", "red", "white"),
+  bty = "n",
+  title = "Exposure"
+)
+
+```
+
+All province map
+```{r}
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(viridis)
+library(scales)
+
+# -----------------------------
+# 1) Load data
+# -----------------------------
+data <- read.csv("IntermuestraV1-2.csv", stringsAsFactors = FALSE)
+
+# UBIGEO from UbiHechos (first 6 digits of padded 10-digit code)
+data$UbiHechos_num <- suppressWarnings(as.numeric(data$UbiHechos))
+data$UbiHechos_str <- sprintf("%010.0f", data$UbiHechos_num)
+data$ubigeo <- substr(data$UbiHechos_str, 1, 6)
+
+# Department UBIGEO = first 2 digits (DD)
+data$ubigeo_dep <- substr(data$ubigeo, 1, 2)
+
+# Death dummy
+data$dead_dummy <- ifelse(data$Situacion > 0, 1, 0)
+
+# Keep only rows with valid year + department ubigeo
+data2 <- data %>%
+  filter(!is.na(AnoHechos), !is.na(ubigeo_dep), nchar(ubigeo_dep) == 2)
+
+# -----------------------------
+# 2) Department-year exposure -> INTENSITY per department
+# -----------------------------
+dep_year_any <- data2 %>%
+  group_by(ubigeo_dep, AnoHechos) %>%
+  summarise(any_death = as.integer(any(dead_dummy == 1)), .groups = "drop")
+
+dep_intensity <- dep_year_any %>%
+  group_by(ubigeo_dep) %>%
+  summarise(years_with_death = sum(any_death), .groups = "drop")
+
+# -----------------------------
+# 3) Read district polygons and DISSOLVE to department polygons
+# -----------------------------
+districts <- st_read(
+  "https://raw.githubusercontent.com/juaneladio/peru-geojson/master/peru_distrital_simple.geojson",
+  quiet = TRUE
+)
+
+# Find UBIGEO-like column in the GeoJSON and create district UBIGEO
+candidate_cols <- names(districts)[grepl("ubig|iddi|codi|cod", names(districts), ignore.case = TRUE)]
+if (length(candidate_cols) == 0) stop("No UBIGEO-like column found in districts. Print names(districts) and choose join column manually.")
+ubigeo_col <- candidate_cols[1]
+
+districts <- districts %>%
+  mutate(
+    ubigeo_dist = sprintf("%06s", as.character(.data[[ubigeo_col]])),
+    ubigeo_dep  = substr(ubigeo_dist, 1, 2)
+  )
+
+# Department name column is typically NOMBDEP in this file
+if (!("NOMBDEP" %in% names(districts))) stop("Department name column NOMBDEP not found in districts. Run names(districts) and pick the correct name column.")
+
+# Dissolve districts into departments AND keep a department name
+departments_sf <- districts %>%
+  group_by(ubigeo_dep) %>%
+  summarise(
+    dep_name = dplyr::first(NOMBDEP),
+    geometry = st_union(geometry),
+    .groups = "drop"
+  )
+
+# -----------------------------
+# 4) Join intensity + categorize
+# -----------------------------
+departments2 <- departments_sf %>%
+  left_join(dep_intensity, by = "ubigeo_dep") %>%
+  mutate(exposure_cat = case_when(
+    is.na(years_with_death) ~ "No data",
+    years_with_death == 0   ~ "Zero exposure",
+    TRUE                    ~ "Exposed"
+  ))
+
+cat("Share missing intensity:", mean(is.na(departments2$years_with_death)), "\n")
+
+# Labels: place text inside polygons robustly
+dept_labels <- departments2 %>%
+  st_point_on_surface() %>%   # safer than centroid for weird shapes
+  st_coordinates() %>%
+  as.data.frame() %>%
+  bind_cols(st_drop_geometry(departments2)) %>%
+  rename(X = X, Y = Y)
+
+# -----------------------------
+# 5) Plot: department-level intensity map + labels
+# -----------------------------
+ggplot() +
+  geom_sf(
+    data = departments2 %>% filter(exposure_cat == "Zero exposure"),
+    fill = "grey85", color = NA
+  ) +
+  geom_sf(
+    data = departments2 %>% filter(exposure_cat == "Exposed"),
+    aes(fill = years_with_death),
+    color = NA,
+    alpha = 0.90
+  ) +
+  geom_sf(
+    data = departments2 %>% filter(exposure_cat == "No data"),
+    fill = "grey95", color = NA
+  ) +
+  geom_sf(
+    data = departments2,
+    fill = NA,
+    color = "black",
+    linewidth = 0.25,
+    alpha = 0.45
+  ) +
+  geom_text(
+    data = dept_labels,
+    aes(x = X, y = Y, label = dep_name),
+    size = 2,
+    color = "black"
+  ) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    name = "Death intensity\n(# years with ≥1 death)",
+    breaks = pretty_breaks(6)
+  ) +
+  guides(fill = guide_colourbar(override.aes = list(alpha = 1))) +
+  labs(
+    title = "Peru departments: death intensity",
+    subtitle = "Light grey = zero exposure · Very light = no match / no data"
+  ) +
+  theme_void(base_size = 12) +
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold"),
+    plot.subtitle = element_text(color = "grey30")
+  )
+
+
+```
+
+```{r}
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(viridis)
+library(scales)
+
+# -----------------------------
+# 1) Load data
+# -----------------------------
+data <- read.csv("IntermuestraV1-2.csv", stringsAsFactors = FALSE)
+
+# UBIGEO from UbiHechos (first 6 digits of padded 10-digit code)
+data$UbiHechos_num <- suppressWarnings(as.numeric(data$UbiHechos))
+data$UbiHechos_str <- sprintf("%010.0f", data$UbiHechos_num)
+data$ubigeo <- substr(data$UbiHechos_str, 1, 6)
+
+# Department UBIGEO = first 2 digits (DD)
+data$ubigeo_dep <- substr(data$ubigeo, 1, 2)
+
+# Death dummy
+data$dead_dummy <- ifelse(data$Situacion > 0, 1, 0)
+
+# Keep only rows with valid year + department ubigeo
+data2 <- data %>%
+  filter(!is.na(AnoHechos), !is.na(ubigeo_dep), nchar(ubigeo_dep) == 2)
+
+# -----------------------------
+# 2) Department-year exposure -> INTENSITY per department
+#    INTENSITY = # years with ≥1 death in the department
+# -----------------------------
+dep_year_any <- data2 %>%
+  group_by(ubigeo_dep, AnoHechos) %>%
+  summarise(any_death = as.integer(any(dead_dummy == 1)), .groups = "drop")
+
+dep_intensity <- dep_year_any %>%
+  group_by(ubigeo_dep) %>%
+  summarise(years_with_death = sum(any_death), .groups = "drop")
+
+# -----------------------------
+# 3) Read district polygons and DISSOLVE to department polygons
+#    (since the GeoJSON is district-level)
+# -----------------------------
+districts <- st_read(
+  "https://raw.githubusercontent.com/juaneladio/peru-geojson/master/peru_distrital_simple.geojson",
+  quiet = TRUE
+)
+
+# Find UBIGEO-like column in the GeoJSON and create district UBIGEO
+candidate_cols <- names(districts)[grepl("ubig|iddi|codi|cod", names(districts), ignore.case = TRUE)]
+if (length(candidate_cols) == 0) stop("No UBIGEO-like column found in districts. Run names(districts) and choose join column manually.")
+ubigeo_col <- candidate_cols[1]
+
+districts <- districts %>%
+  mutate(
+    ubigeo_dist = sprintf("%06s", as.character(.data[[ubigeo_col]])),
+    ubigeo_dep  = substr(ubigeo_dist, 1, 2)
+  )
+
+# Keep a department name if available (this file typically has NOMBDEP)
+if (!("NOMBDEP" %in% names(districts))) stop("Department name column NOMBDEP not found. Run names(districts) and pick correct name column.")
+
+departments_sf <- districts %>%
+  group_by(ubigeo_dep) %>%
+  summarise(
+    dep_name = dplyr::first(NOMBDEP),
+    geometry = st_union(geometry),
+    .groups = "drop"
+  )
+
+# Join intensity + categorize
+departments2 <- departments_sf %>%
+  left_join(dep_intensity, by = "ubigeo_dep") %>%
+  mutate(exposure_cat = case_when(
+    is.na(years_with_death) ~ "No data",
+    years_with_death == 0   ~ "Zero exposure",
+    TRUE                    ~ "Exposed"
+  ))
+
+cat("Share missing intensity:", mean(is.na(departments2$years_with_death)), "\n")
+
+# -----------------------------
+# 4) Add rivers: Huallaga + Marañón (sf lines)
+# -----------------------------
+huallaga <- st_read(
+  "https://waterwaymap.org/river/R%C3%ADo%20Huallaga%20000275272483/geometry.geojson",
+  quiet = TRUE
+)
+manatro <- st_read(
+  "https://waterwaymap.org/river/R%C3%ADo%20Mantaro%20000268128991/geometry.geojson",
+  quiet = TRUE
+)
+
+apurimac <- st_read(
+  "https://waterwaymap.org/river/R%C3%ADo%20Apur%C3%ADmac%20000268601092/geometry.geojson",
+  quiet = TRUE
+)
+
+# Match CRS to your department polygons
+huallaga <- st_transform(huallaga, st_crs(departments2))
+
+# -----------------------------
+# 5) Plot: department-level intensity map + rivers
+# -----------------------------
+ggplot() +
+  # zero exposure
+  geom_sf(
+    data = departments2 %>% filter(exposure_cat == "Zero exposure"),
+    fill = "grey85", color = NA
+  ) +
+  # exposed departments colored by intensity (continuous)
+  geom_sf(
+    data = departments2 %>% filter(exposure_cat == "Exposed"),
+    aes(fill = years_with_death),
+    color = NA,
+    alpha = 0.90
+  ) +
+  # no data / no match
+  geom_sf(
+    data = departments2 %>% filter(exposure_cat == "No data"),
+    fill = "grey95", color = NA
+  ) +
+  # rivers on top of fills
+  geom_sf(data = huallaga, color = "deepskyblue2", linewidth = 0.8, alpha = 0.95) +
+  geom_sf(data = manatro, color = "deepskyblue", linewidth = 0.8, alpha = 0.95) +
+  geom_sf(data = apurimac, color = "skyblue", linewidth = 0.8, alpha = 0.95) +
+ 
+   # borders on top
+  geom_sf(
+    data = departments2,
+    fill = NA,
+    color = "black",
+    linewidth = 0.25,
+    alpha = 0.45
+  ) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    name = "Death intensity\n(# years with ≥1 death)",
+    breaks = pretty_breaks(6)
+  ) +
+  guides(fill = guide_colourbar(override.aes = list(alpha = 1))) +
+  labs(
+    title = "Peru departments: death intensity",
+    subtitle = "Light grey = zero exposure · Very light = no match / no data · Rivers Huallaga 
+    and Mantaro"
+  ) +
+  theme_void(base_size = 12) +
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold"),
+    plot.subtitle = element_text(color = "grey30")
+  )
+```
+
+```{r}
+library(ggpubr)
+library(ggplot2)
+library(patchwork)
+
+mergedmatched1$treat <- factor(mergedmatched1$treat)
+
+g1<-ggboxplot(mergedmatched1, x = "treat", y = "sharenoeduc",
+                color = "treat",
+                add = "jitter", shape = "treat")+
+  labs(
+    x = "Exposure Bin",
+    y = "Share of Population Without Formal Education",
+    title = "Prevelance of Education by Exposure"
+  ) +
+  theme_linedraw()+
+theme(legend.position = "bottom")
+
+g2<-ggboxplot(mergedmatched1, x = "treat", y = "sharedirt",
+                color = "treat",
+                add = "jitter", shape = "treat")+
+  labs(
+    x = "Exposure Bin",
+    y = "Share of Population Without Dirt Flooring Education",
+    title = "Prevelance of Dirt Flooring by Exposure"
+  ) +
+  theme_linedraw()+
+theme(legend.position = "bottom")
+
+g1-g2
+ 
+g3<-ggboxplot(mergedmatched1, x = "treat", y = "sharewellwater",
+                color = "treat",
+                add = "jitter", shape = "treat")+
+  labs(
+    x = "Exposure Bin",
+    y = "Share of Population Using Wells for Water",
+    title = "Prevelance of Wells for Water by Exposure"
+  ) +
+  theme_linedraw()+
+theme(legend.position = "bottom")
+
+g4<-ggboxplot(mergedmatched1, x = "treat", y = "sharewaterfromriverspringorirrigation",
+                color = "treat",
+                add = "jitter", shape = "treat")+
+  labs(
+    x = "Exposure Bin",
+    y = "Share of Population Using Rivers for Water",
+    title = "Prevelance of Rivers for Water by Exposure"
+  ) +
+  theme_linedraw()+
+theme(legend.position = "bottom")
+
+g3-g4
+
+```
+```{r}
+library(tidyverse)
+cocacafe <- read_dta("cocacafe.dta")
+
+coca <- cocacafe %>%
+  select(ubigeo, n_coca, s_coca)
+
+coca <- coca %>%
+  mutate(ubigeo = str_pad(as.character(ubigeo), width = 6, pad = "0"))
+
+mergedrecentcoco <- mergedrecent21 %>%
+  left_join(coca, by = c("area" = "ubigeo"))
+```
+
+```{r}
+library(tidyverse)
+mergedmatched1 <- mergedrecentcoco %>%
+  filter(!as.character(ubigeo) %in% c("050101"))
+
+mergedmatched1<- mergedmatched1 %>%
+  mutate(treat = ntile(years_exposed_1980_2001, 5))%>%
+   mutate(cocadummy = ifelse(n_coca > 0, 1, 0))
+
+balance_vars <- c("sharenosewage", "electricshare", "sharedirt", "personcount","indigenouslangaugeshare","shareadobe","spanishlanguageshare","sharenoeduc","sharewaterfromriverspringorirrigation","mean_children","meanage","roommean","dist_to_lima_km","cocadummy")
+
+balance_means <- mergedmatched1 %>%
+  group_by(treat) %>%
+  summarise(
+    N = n(),
+    across(all_of(balance_vars), ~ mean(.x, na.rm = TRUE))
+  )
+```
+
+```{r}
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(viridis)
+library(scales)
+library(stringr)
+
+# -----------------------------
+# 1) Format coca UBIGEO
+# -----------------------------
+coca <- coca %>%
+  mutate(
+    ubigeo = str_pad(as.character(ubigeo), 6, pad = "0")
+  )
+
+# -----------------------------
+# 2) Load district polygons
+# -----------------------------
+districts <- st_read(
+  "https://raw.githubusercontent.com/juaneladio/peru-geojson/master/peru_distrital_simple.geojson",
+  quiet = TRUE
+)
+
+# Detect UBIGEO column automatically
+candidate_cols <- names(districts)[grepl("ubig|iddi|codi|cod", names(districts), ignore.case = TRUE)]
+ubigeo_col <- candidate_cols[1]
+
+districts <- districts %>%
+  mutate(
+    ubigeo = str_pad(as.character(.data[[ubigeo_col]]), 6, pad = "0")
+  )
+
+# -----------------------------
+# 3) Merge coca data
+# -----------------------------
+map_data <- districts %>%
+  left_join(coca, by = "ubigeo") %>%
+  mutate(
+    exposure_cat = case_when(
+      is.na(s_coca) ~ "No data",
+      s_coca == 0   ~ "Zero suitability",
+      TRUE          ~ "Suitable"
+    )
+  )
+
+cat("Share missing suitability:", mean(is.na(map_data$s_coca)), "\n")
+
+# -----------------------------
+# 4) Plot district-level map
+# -----------------------------
+ggplot() +
+  # zero suitability
+  geom_sf(
+    data = map_data %>% filter(exposure_cat == "Zero suitability"),
+    fill = "grey85", color = NA
+  ) +
+  # positive suitability (continuous scale)
+  geom_sf(
+    data = map_data %>% filter(exposure_cat == "Suitable"),
+    aes(fill = s_coca),
+    color = NA,
+    alpha = 0.90
+  ) +
+  # no data
+  geom_sf(
+    data = map_data %>% filter(exposure_cat == "No data"),
+    fill = "grey95", color = NA
+  ) +
+  # borders on top
+  geom_sf(
+    data = map_data,
+    fill = NA,
+    color = "black",
+    linewidth = 0.15,
+    alpha = 0.35
+  ) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    name = "Coca suitability",
+    breaks = pretty_breaks(6)
+  ) +
+  guides(fill = guide_colourbar(override.aes = list(alpha = 1))) +
+  labs(
+    title = "Peru districts: coca suitability",
+    subtitle = "Light grey = zero suitability · Very light = no match / no data"
+  ) +
+  theme_void(base_size = 12) +
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold"),
+    plot.subtitle = element_text(color = "grey30")
+  )
+
+```
+
+```{r}
+# Keep only districts with positive suitability
+map_zoom <- map_data %>%
+  filter(s_coca > 0)
+
+# Crop bounding box tightly around coca districts
+bbox <- st_bbox(map_zoom)
+
+ggplot() +
+  geom_sf(
+    data = map_data %>% filter(s_coca == 0),
+    fill = "grey85", color = NA
+  ) +
+  geom_sf(
+    data = map_zoom,
+    aes(fill = log1p(s_coca)),
+    color = NA,
+    alpha = 0.9
+  ) +
+  geom_sf(
+    data = map_data,
+    fill = NA,
+    color = "black",
+    linewidth = 0.15,
+    alpha = 0.35
+  ) +
+  coord_sf(
+    xlim = c(bbox["xmin"], bbox["xmax"]),
+    ylim = c(bbox["ymin"], bbox["ymax"]),
+    expand = FALSE
+  ) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    name = "log(1 + s_coca)"
+  ) +
+  theme_void() +
+  labs(
+    title = "Coca Suitability (Zoomed)",
+    subtitle = "Focused on coca-producing districts"
+  )
+
+```
+distance
+```{r}
+library(sf)
+library(dplyr)
+library(stringr)
+
+# --- Step 0: Format ubigeo
+mergedrecentcoco <- mergedrecentcoco %>%
+  mutate(ubigeo = str_pad(as.character(ubigeo), 6, pad = "0"))
+
+# --- Step 1: Load districts and format ubigeo
+districts <- st_read(
+  "https://raw.githubusercontent.com/juaneladio/peru-geojson/master/peru_distrital_simple.geojson",
+  quiet = TRUE
+)
+
+candidate_cols <- names(districts)[grepl("ubig|iddi|codi|cod", names(districts), ignore.case = TRUE)]
+ubigeo_col <- candidate_cols[1]
+
+districts <- districts %>%
+  mutate(ubigeo = str_pad(as.character(.data[[ubigeo_col]]), 6, pad = "0"))
+
+# --- Step 2: Convert to sf and compute centroids
+districts_sf <- districts %>%
+  st_as_sf() %>%
+  mutate(centroid = st_centroid(geometry))
+
+# --- Step 3: Define Lima as sf point
+lima <- st_as_sf(
+  data.frame(lon = -77.0428, lat = -12.0464),
+  coords = c("lon", "lat"),
+  crs = 4326
+)
+
+# --- Step 4: Project both to UTM 18S (meters)
+districts_sf <- st_transform(districts_sf, 32718)
+districts_sf <- districts_sf %>%
+  mutate(centroid = st_transform(centroid, 32718))  # project centroids
+
+lima_proj <- st_transform(lima, 32718)
+
+# --- Step 5: Compute distances from centroids to Lima
+districts_sf <- districts_sf %>%
+  mutate(
+    dist_to_lima_m = as.numeric(st_distance(centroid, lima_proj)), # vector of distances
+    dist_to_lima_km = dist_to_lima_m / 1000
+  )
+
+# --- Step 6: Select only ubigeo + distance
+distances <- districts_sf %>%
+  st_set_geometry(NULL) %>%
+  select(ubigeo, dist_to_lima_km)
+
+# --- Step 7: Merge into mergedrecentcoco
+mergedrecentcoco <- mergedrecentcoco %>%
+  left_join(distances, by = "ubigeo")
+
+
+
+```
+
